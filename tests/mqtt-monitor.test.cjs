@@ -9,6 +9,61 @@ const {
   MqttMonitor,
   getEsp32ReceiverConfig,
 } = require('../src/app/_lib/mqtt-monitor.ts');
+const { getSensorStatus } = require('../src/app/_lib/mqtt-sensor-status.ts');
+
+test('movement expires without heartbeat and recovers on a new valid signal', () => {
+  const { client, monitor } = setup();
+  try {
+    client.emit('connect');
+    client.emit('message', 'salas/b10/movimento', Buffer.from('DETECTADO'), { retain: false });
+    const snapshot = monitor.snapshot();
+    const received = Date.parse(snapshot.lastSignalAt);
+    assert.equal(getSensorStatus(snapshot, received + 90000), 'motion');
+    assert.equal(getSensorStatus(snapshot, received + 90001), 'stale');
+    assert.equal(getSensorStatus(snapshot, received + 180000), 'stale');
+    assert.equal(getSensorStatus({ ...snapshot, heartbeatSeconds: 45 }, received + 45001), 'stale');
+    assert.equal(getSensorStatus({ ...snapshot, heartbeatSeconds: 180 }, received + 90001), 'motion');
+    assert.equal(getSensorStatus(snapshot, received, true), 'unavailable');
+    client.emit('close');
+    assert.equal(getSensorStatus(monitor.snapshot(), received), 'unavailable');
+    client.emit('connect');
+    client.emit('message', 'salas/b10/movimento', Buffer.from('PARADO'), { retain: false });
+    assert.equal(getSensorStatus(monitor.snapshot(), Date.now()), 'idle');
+  } finally {
+    monitor.stop();
+  }
+});
+
+test('retained and malformed messages cannot keep a silent sensor online', () => {
+  const { client, monitor } = setup();
+  try {
+    client.emit('connect');
+    for (const [payload, retain] of [['DETECTADO', true], ['invalid', false]]) {
+      client.emit('message', 'salas/b10/movimento', Buffer.from(payload), { retain });
+    }
+    const snapshot = monitor.snapshot();
+    assert.equal(snapshot.lastSignalAt, null);
+    assert.equal(getSensorStatus(snapshot, Date.parse(snapshot.startedAt)), 'waiting');
+    assert.equal(getSensorStatus(snapshot, Date.parse(snapshot.startedAt) + 90001), 'stale');
+  } finally {
+    monitor.stop();
+  }
+});
+
+test('valid JSON heartbeats refresh communication even during sensor warmup', () => {
+  const { client, monitor } = setup();
+  try {
+    client.emit('connect');
+    const payload = JSON.stringify({ version: 1, deviceId: 'esp32-b10', bootId: 'boot', sequence: 1, motion: false, ready: false, uptimeMs: 1000, motionAgeMs: null });
+    client.emit('message', 'salas/b10/movimento', Buffer.from(payload), { retain: false });
+    const snapshot = monitor.snapshot();
+    assert.ok(snapshot.lastSignalAt);
+    assert.equal(getSensorStatus(snapshot, Date.parse(snapshot.lastSignalAt) + 30000), 'waiting');
+    assert.equal(getSensorStatus(snapshot, Date.parse(snapshot.lastSignalAt) + 90001), 'stale');
+  } finally {
+    monitor.stop();
+  }
+});
 
 test('original ESP32 receiver does not inherit EMQX credentials or address', () => {
   const original = { ...process.env };

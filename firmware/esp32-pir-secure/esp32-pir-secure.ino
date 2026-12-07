@@ -6,8 +6,8 @@
 #include "config.h"
 
 // Preencha somente as credenciais da sua rede antes de enviar pela Arduino IDE.
-const char* ssid = "WIFI_CFP106_IOT_2.5GHZ";
-const char* password = "ac1ce0ss6@IOT2.5";
+const char* ssid = "LB";
+const char* password = "link2024";
 const char* mqtt_server = MQTT_HOST;
 const char* topico_mqtt = MQTT_TOPIC;
 const char* deviceId = DEVICE_ID;

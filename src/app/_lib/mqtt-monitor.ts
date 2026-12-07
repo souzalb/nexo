@@ -67,6 +67,8 @@ export class MqttMonitor {
       startedAt: new Date().toISOString(),
       lastError: null,
       messageCount: 0,
+      heartbeatSeconds: 90,
+      lastSignalAt: null,
       lastReading: null,
       messages: [],
     };
@@ -118,9 +120,11 @@ export class MqttMonitor {
       const value = payload.toString('utf8');
       let state: 'DETECTADO' | 'PARADO' | null =
         value === 'DETECTADO' || value === 'PARADO' ? value : null;
+      let validSignal = state !== null;
       if (payload.length <= 2048) {
         try {
           const sample = telemetrySchema.safeParse(JSON.parse(value));
+          if (sample.success) validSignal = true;
           if (sample.success && sample.data.ready)
             state = sample.data.motion ? 'DETECTADO' : 'PARADO';
         } catch {
@@ -134,6 +138,8 @@ export class MqttMonitor {
         state,
         retained: packet.retain,
       } as MqttSnapshot['messages'][number];
+      if (validSignal && !packet.retain)
+        this.state.lastSignalAt = message.receivedAt;
       if (message.state) this.state.lastReading = message;
       this.state.messages = [message, ...this.state.messages].slice(0, 100);
     });

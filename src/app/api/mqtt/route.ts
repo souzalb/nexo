@@ -17,7 +17,7 @@ export async function GET(request: Request) {
     const config = roomId
       ? await db.roomIotConfig.findUnique({
           where: { roomId },
-          select: { topic: true },
+          select: { topic: true, heartbeatSeconds: true },
         })
       : null;
     if (roomId && !config)
@@ -25,9 +25,16 @@ export async function GET(request: Request) {
         { message: 'Esta sala ainda não tem um sensor configurado.' },
         { status: 404 },
       );
-    return NextResponse.json(getMqttMonitor(config?.topic).snapshot(), {
-      headers: { 'Cache-Control': 'no-store' },
-    });
+    const snapshot = getMqttMonitor(config?.topic).snapshot();
+    return NextResponse.json(
+      {
+        ...snapshot,
+        heartbeatSeconds: config?.heartbeatSeconds ?? snapshot.heartbeatSeconds,
+      },
+      {
+        headers: { 'Cache-Control': 'no-store' },
+      },
+    );
   } catch {
     return NextResponse.json(
       {

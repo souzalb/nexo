@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import {
   Activity,
+  WifiOff,
   Radio,
   Server,
   Timer,
@@ -13,6 +14,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import type { BrokerStatus, MqttSnapshot } from '@/types/mqtt-monitor';
+import { getSensorStatus } from '@/app/_lib/mqtt-sensor-status';
 import { Badge } from './ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { Button } from './ui/button';
@@ -46,6 +48,13 @@ export function MqttMonitorPanel({ roomId }: { roomId?: string }) {
   const [paused, setPaused] = useState(false);
   const [page, setPage] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (paused) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [paused]);
 
   useEffect(() => {
     if (paused) return;
@@ -116,7 +125,10 @@ export function MqttMonitorPanel({ roomId }: { roomId?: string }) {
     ) ?? [];
   const pages = Math.max(1, Math.ceil(messages.length / 10));
   const currentPage = Math.min(page, pages - 1);
-  const movement = reading?.state === 'DETECTADO';
+  const sensorStatus = getSensorStatus(data, now, !!error);
+  const movement = sensorStatus === 'motion';
+  const communicationWarning =
+    sensorStatus === 'stale' || sensorStatus === 'unavailable';
 
   return (
     <div className="flex flex-col gap-6">
@@ -182,39 +194,62 @@ export function MqttMonitorPanel({ roomId }: { roomId?: string }) {
         </div>
       )}
       <div
-        className={`relative overflow-hidden rounded-2xl border p-5 sm:p-7 ${movement ? 'border-primary/30 bg-primary/5' : 'bg-card'}`}
+        className={`relative overflow-hidden rounded-2xl border p-5 sm:p-7 ${communicationWarning ? 'border-amber-500/40 bg-amber-500/10' : movement ? 'border-primary/30 bg-primary/5' : 'bg-card'}`}
       >
         <div className="flex flex-wrap items-center gap-5">
           <div
-            className={`flex size-16 shrink-0 items-center justify-center rounded-2xl ${movement ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}`}
+            className={`flex size-16 shrink-0 items-center justify-center rounded-2xl ${communicationWarning ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400' : movement ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}`}
           >
-            <Activity className="size-8" />
+            {communicationWarning ? (
+              <WifiOff className="size-8" />
+            ) : (
+              <Activity className="size-8" />
+            )}
           </div>
           <div className="min-w-0 flex-1">
             <p className="text-muted-foreground text-xs font-medium tracking-widest uppercase">
-              Última leitura recebida
+              Comunicação com o ESP32
             </p>
-            <h3 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
-              {movement
-                ? 'Movimento detectado'
-                : reading?.state === 'PARADO'
-                  ? 'Sem movimento'
-                  : 'Aguardando o sensor'}
+            <h3
+              aria-live="polite"
+              className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl"
+            >
+              {sensorStatus === 'stale'
+                ? 'ESP32 possivelmente sem comunicação'
+                : sensorStatus === 'unavailable'
+                  ? 'Comunicação com o ESP32 não verificada'
+                  : movement
+                    ? 'Movimento detectado'
+                    : sensorStatus === 'idle'
+                      ? 'Sem movimento'
+                      : 'Aguardando o sensor'}
             </h3>
             <p className="text-muted-foreground mt-2 text-sm">
-              {reading
-                ? dateLabel(reading.receivedAt)
-                : 'A primeira amostra aparecerá após o recebimento pelo servidor.'}
+              {sensorStatus === 'stale'
+                ? `Nenhum sinal válido recebido há mais de ${data?.heartbeatSeconds} segundos. Verifique a alimentação e o Wi-Fi do ESP32.`
+                : sensorStatus === 'unavailable'
+                  ? 'Não foi possível verificar o sensor. Confira a conexão do monitor com o servidor e o broker.'
+                  : reading
+                    ? `Última leitura: ${dateLabel(reading.receivedAt)}`
+                    : 'A primeira amostra aparecerá após o recebimento pelo servidor.'}
             </p>
           </div>
           <Badge variant="outline">
-            {reading?.retained
-              ? 'Mensagem retida'
-              : reading
-                ? 'Leitura recebida'
-                : 'Sem leitura'}
+            {communicationWarning
+              ? 'Sem confirmação atual'
+              : reading?.retained
+                ? 'Mensagem retida'
+                : reading
+                  ? 'Leitura recebida'
+                  : 'Sem leitura'}
           </Badge>
         </div>
+        {communicationWarning && (
+          <p className="text-muted-foreground mt-3 text-xs">
+            Último sinal válido: {dateLabel(data?.lastSignalAt ?? null)}. A
+            última leitura permanece disponível no histórico.
+          </p>
+        )}
         <p className="text-muted-foreground mt-5 border-t pt-4 text-xs">
           Movimento indica atividade no ambiente. “Sem movimento” não confirma
           sala vazia; a leitura acima não é uma confirmação de presença do

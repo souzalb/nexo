@@ -24,11 +24,13 @@ import {
   DropdownMenuTrigger,
 } from './ui/dropdown-menu';
 import { Avatar, AvatarFallback, AvatarImage } from './ui/avatar';
-import { signOut, useSession } from 'next-auth/react';
+import { useSession } from 'next-auth/react';
+import { useSignOut } from '@/hooks/use-sign-out';
 
 export function NavUser() {
   const { isMobile } = useSidebar();
   const { data } = useSession();
+  const { handleSignOut, isSigningOut } = useSignOut();
 
   return (
     <SidebarMenu>
@@ -101,10 +103,11 @@ export function NavUser() {
             <DropdownMenuSeparator />
             <DropdownMenuItem
               className="cursor-pointer hover:bg-red-600/10 hover:text-red-500"
-              onClick={() => signOut({ callbackUrl: '/login' })}
+              onSelect={handleSignOut}
+              disabled={isSigningOut}
             >
               <IconLogout />
-              Sair
+              {isSigningOut ? 'Saindo...' : 'Sair'}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

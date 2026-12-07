@@ -18,6 +18,8 @@ export interface MqttSnapshot {
   startedAt: string;
   lastError: string | null;
   messageCount: number;
+  heartbeatSeconds: number;
+  lastSignalAt: string | null;
   lastReading: MqttMessage | null;
   messages: MqttMessage[];
 }
